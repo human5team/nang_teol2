@@ -6,6 +6,7 @@ from unittest.mock import patch
 import httpx2
 
 from app import app
+from services.gemini_service import RecognitionError, generate_json
 from test_scan import photo
 
 
@@ -51,6 +52,14 @@ class IngredientTests(unittest.TestCase):
         for raw in ("", "bad", "{}", '{"recognizedIngredients":[1]}',
                     json.dumps({"recognizedIngredients": ["a"] * 31})):
             self.assertEqual(self.respond(raw).json["error"]["code"], "AI_INVALID_OUTPUT")
+
+    def test_missing_output_text(self):
+        with patch("services.gemini_service.genai.Client") as client:
+            create = client.return_value.__enter__.return_value.interactions.create
+            create.return_value.output_text = None
+            with self.assertRaises(RecognitionError) as error:
+                generate_json([], {})
+            self.assertEqual((error.exception.status, error.exception.code), (502, "AI_INVALID_OUTPUT"))
 
     def test_upstream_errors(self):
         for status, expected in [(403, 403), (429, 429), (500, 502), (504, 504)]:
