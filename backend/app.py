@@ -7,12 +7,16 @@ from flask import Flask, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 if __package__:
+    from .services.chat_service import generate_reply
     from .services.recipe_service import generate_recipes
     from .services.ingredient_service import RecognitionError, recognize_ingredients
+    from .schemas.chat_schema import ChatError, validate_chat
     from .schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 else:
+    from services.chat_service import generate_reply
     from services.recipe_service import generate_recipes
     from services.ingredient_service import RecognitionError, recognize_ingredients
+    from schemas.chat_schema import ChatError, validate_chat
     from schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -37,18 +41,28 @@ def health():
     return jsonify(status="ok")
 
 
-def pending():
-    return jsonify(error={
-        "code": "NOT_IMPLEMENTED",
-        "message": "아직 구현되지 않은 기능입니다.",
-        "field": None,
-        "requestId": g.request_id,
-    }), 501
+def error_response(status, code, message, field=None, retry_after=None):
+    response = jsonify(error={
+        "code": code, "message": message, "field": field, "requestId": g.request_id,
+    })
+    if retry_after:
+        response.headers["Retry-After"] = str(retry_after)
+    return response, status
 
 
 @app.post("/api/chef/chat")
 def chat():
-    return pending()
+    try:
+        # Enforce the byte limit before checking content type or parsing JSON.
+        body = request.get_data(cache=False)
+        profile, messages, recipe = validate_chat(body, request.mimetype)
+        return jsonify(reply=generate_reply(profile, messages, recipe))
+    except RequestEntityTooLarge:
+        return error_response(413, "BODY_TOO_LARGE", "요청 본문을 15 MiB 이하로 줄여 주세요.")
+    except (ChatError, ProfileValidationError) as exc:
+        return error_response(exc.status, exc.code, str(exc), exc.field)
+    except RecognitionError as exc:
+        return error_response(exc.status, exc.code, str(exc), retry_after=exc.retry_after)
 
 
 @app.post("/api/scan", defaults={"ingredients_only": False})

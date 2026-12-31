@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import httpx2
 
+from app import app
 from schemas.chat_schema import ChatError, validate_chat
 from schemas.profile_schema import ProfileValidationError
 from services.chat_service import generate_reply
@@ -179,6 +180,77 @@ class ChatReplyTests(unittest.TestCase):
                 self.reply(text)
             self.assertEqual((err.exception.status, err.exception.code), (502, code))
         self.assertEqual(len(self.reply("가" * 8000)), 8000)
+
+
+class ChatApiTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app.test_client()
+        self.payload = {
+            "profile": dict(id="one", name="자취", servings=1, allergies=["갑각류"], dislikes=None,
+                            appliances=["전자레인지"], spiceLevel="매운맛"),
+            "messages": [turn()],
+        }
+        self.enterContext(patch.dict(os.environ, GEMINI_API_KEY="test-only"))
+        self.send = self.enterContext(patch.object(httpx2.Client, "send"))
+
+    def post(self, text="국간장을 쓰세요.", status=200, headers=None):
+        def respond(request, **kwargs):
+            data = {"id": "test", "status": "completed", "steps": [
+                {"type": "model_output", "content": [{"type": "text", "text": text}]}
+            ]} if status == 200 else {"error": {"code": status, "message": "private upstream error"}}
+            return httpx2.Response(status, json=data, request=request, headers=headers)
+
+        self.send.side_effect = respond
+        return self.client.post("/api/chef/chat", json=self.payload)
+
+    def assert_error(self, response, status, code):
+        self.assertEqual((response.status_code, response.json["error"]["code"]), (status, code))
+        self.assertEqual(response.json["error"]["requestId"], response.headers["X-Request-ID"])
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_success(self):
+        response = self.post()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {"reply": "국간장을 쓰세요."})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_sends_last_14_of_15(self):
+        self.payload["messages"] = [turn(str(i)) for i in range(15)]
+        self.assertEqual(self.post().status_code, 200)
+        steps = json.loads(self.send.call_args.args[0].content)["input"]
+        self.assertEqual([step["content"][-1]["text"] for step in steps],
+                         [str(i) for i in range(1, 15)])
+
+    def test_invalid_requests_never_call_gemini(self):
+        self.payload["messages"] = []
+        response = self.post()
+        self.assert_error(response, 400, "INVALID_MESSAGES")
+        self.assertEqual(response.json["error"]["field"], "/messages")
+        url = "/api/chef/chat"
+        self.assert_error(self.client.post(url, data="{}"), 415, "UNSUPPORTED_MEDIA_TYPE")
+        self.assert_error(self.client.post(url, data=b"x" * (15 * 1024 * 1024 + 1)),
+                          413, "BODY_TOO_LARGE")
+        self.send.assert_not_called()
+
+    def test_missing_key(self):
+        os.environ["GEMINI_API_KEY"] = ""
+        self.assert_error(self.post(), 500, "AI_NOT_CONFIGURED")
+        self.send.assert_not_called()
+
+    def test_ai_errors(self):
+        response = self.post("새우를 넣으세요.")
+        self.assert_error(response, 502, "AI_CONSTRAINT_FAILED")
+        self.assertNotIn("reply", response.json)
+        for upstream, status, code in [(403, 403, "AI_PERMISSION_DENIED"), (429, 429, "RATE_LIMITED"),
+                                       (500, 502, "AI_UPSTREAM_ERROR"), (504, 504, "AI_TIMEOUT")]:
+            with self.subTest(upstream=upstream):
+                response = self.post(status=upstream)
+                self.assert_error(response, status, code)
+                self.assertNotIn(b"private upstream error", response.data)
+                if upstream == 429:
+                    self.assertEqual(response.headers["Retry-After"], "60")
+        response = self.post(status=429, headers={"Retry-After": "7"})
+        self.assertEqual(response.headers["Retry-After"], "7")
 
 
 if __name__ == "__main__":
