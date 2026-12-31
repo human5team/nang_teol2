@@ -1,6 +1,12 @@
 from uuid import uuid4
 
-from flask import Flask, g, jsonify
+from flask import Flask, g, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
+
+if __package__:
+    from .schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
+else:
+    from schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024
@@ -39,4 +45,25 @@ def chat():
 
 @app.post("/api/scan")
 def scan():
-    return pending()
+    try:
+        # Enforce the byte limit before checking content type or parsing JSON.
+        body = request.get_data(cache=False)
+        _, source = validate_scan(body, request.mimetype)
+    except RequestEntityTooLarge:
+        return jsonify(error={
+            "code": "BODY_TOO_LARGE",
+            "message": "요청 본문을 15 MiB 이하로 줄여 주세요.",
+            "field": None,
+            "requestId": g.request_id,
+        }), 413
+    except (ScanError, ProfileValidationError) as exc:
+        return jsonify(error={
+            "code": exc.code, "message": str(exc),
+            "field": exc.field, "requestId": g.request_id,
+        }), exc.status
+    try:
+        # Only valid requests reach the future Gemini integration.
+        return pending()
+    finally:
+        if not isinstance(source, list):
+            source.close()
