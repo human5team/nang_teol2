@@ -3,6 +3,7 @@ import { Camera, MessageCircle, Timer } from 'lucide-react'
 import { ProfileProvider, useProfileState } from './hooks/useProfile'
 import ProfileSummaryBar from './components/profile/ProfileSummaryBar'
 import ProfilePage from './pages/ProfilePage'
+import ScanPage from './pages/ScanPage'
 import { AppShell, type Tab } from './components/common/AppShell'
 import { Button, ErrorBanner } from './components/common/Controls'
 import kitchen from './kitchen.jpg'
@@ -39,7 +40,8 @@ export default function App() {
       {active === '홈' && profile.welcome && !profile.needsSelection &&
         <ProfilePage key={profile.activeId} welcome />}
       {active === '입맛 프로필' && <ProfilePage key={profile.activeId} />}
-      {(active === 'AI 셰프' || active === '재료 스캔') &&
+      <div hidden={active !== '재료 스캔'}><ScanPage /></div>
+      {active === 'AI 셰프' &&
         <section className="surface grid justify-items-center gap-3 py-14 text-muted">
           <Timer aria-hidden />이 기능은 준비 중입니다.
           <Button onClick={() => navigate('홈')}>홈으로 돌아가기</Button>
