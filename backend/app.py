@@ -1,13 +1,19 @@
+from pathlib import Path
 from uuid import uuid4
+
+from dotenv import load_dotenv
 
 from flask import Flask, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 if __package__:
+    from .services.ingredient_service import RecognitionError, recognize_ingredients
     from .schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 else:
+    from services.ingredient_service import RecognitionError, recognize_ingredients
     from schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 
+load_dotenv(Path(__file__).with_name(".env"))
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024
 
@@ -43,8 +49,9 @@ def chat():
     return pending()
 
 
-@app.post("/api/scan")
-def scan():
+@app.post("/api/scan", defaults={"ingredients_only": False})
+@app.post("/api/scan/ingredients", defaults={"ingredients_only": True})
+def scan(ingredients_only):
     try:
         # Enforce the byte limit before checking content type or parsing JSON.
         body = request.get_data(cache=False)
@@ -62,8 +69,21 @@ def scan():
             "field": exc.field, "requestId": g.request_id,
         }), exc.status
     try:
-        # Only valid requests reach the future Gemini integration.
-        return pending()
+        if not ingredients_only:
+            return pending()
+        if isinstance(source, list):
+            return jsonify(error={
+                "code": "INVALID_SCAN_INPUT", "message": "인식할 사진을 선택해 주세요.",
+                "field": "/imageBase64", "requestId": g.request_id,
+            }), 400
+        return jsonify(recognizedIngredients=recognize_ingredients(source))
+    except RecognitionError as exc:
+        response = jsonify(error={
+            "code": exc.code, "message": str(exc), "field": None, "requestId": g.request_id,
+        })
+        if exc.retry_after:
+            response.headers["Retry-After"] = str(exc.retry_after)
+        return response, exc.status
     finally:
         if not isinstance(source, list):
             source.close()
