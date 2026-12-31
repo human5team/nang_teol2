@@ -67,23 +67,36 @@ AMBIGUOUS = {name: re.compile(pattern) for name, pattern in {
 }.items()}
 REMOVAL = re.compile(r"(?:은|는|을|를)?(?:제외했습니다|제외합니다|빼세요|넣지마세요|사용하지마세요)")
 
-# Chat replies may name an excluded food only to leave it out or replace it.
+# Chat replies may name an excluded food only to leave it out, replace it or warn about it.
+# The text right after the food decides. Spaces are removed and ◇ stands for another excluded
+# food, which is also judged on its own.
 # "새우젓 대신 국간장을" is safe, but "새우젓을 대신 넣으세요" recommends the excluded food.
 # So "대신" must follow the food directly, and a replacement must come after it.
+# Only the same line counts: "- 새우" followed by a line "없는 재료는 빼세요" still lists 새우.
+# A comma does not join foods because "새우, 게 대신 버섯" can be a list that includes 새우.
 CHAT_MENTION = re.compile(r"""
     (?:젓|살|가루|육수)?['"’”)]*
+    (?:(?:이나|나|와|과|이랑|랑|및|또는|혹은|\()◇['"’”)]*)*
     (?:
-        (?:알레르기|알러지)
-      | (?:은|는|을|를)?(?:
-            제외(?:했습니다|합니다|했어요|하고) | 빼세요 | 피하세요 | 피해주세요
-          | (?:넣지|사용하지|쓰지)(?:마세요|말고|않(?:습니다|았습니다|아요|았어요|고))
+        # Words that recommend nothing, up to a word that rules the food out or asks to check.
+        (?:이나|나|와|과|또는|이|가|은|는|을|를|의|도|등|류|들|성분|유래|관련|함유|제품|식품
+          |제외|모든|전혀|포함된|들어간|[()◇]){0,10}
+        (?:
+            없는 | 없이(?!는) | 뺀 | 빼세요 | 안들어간 | 무첨가 | 피하세요 | 피해주세요
+          | 제외(?:했|합니다|하고|한|된|\)|$)
+          | (?:포함되|함유되|들어가|(?:포함되어|포함돼|함유되어|들어)있)지않(?!으면)
+          | (?:넣지|사용하지|쓰지)(?:마세요|말고|않(?!으면))
+          | (?:(?:사용|활용|섭취)할|쓸|먹을)수없
+          | (?:포함|함유|들어)[가-힣]{0,4}(?:는지|여부)
         )
-      | 없이(?!는)
+      | 알레르기 | 알러지 | 프리(?!타타|믹스)
+      | 대체(?:양념|재료|식품|식재료|소스|품|요리|레시피|방법|법)
+      | (?:파스타|볶음|찌개|조림|구이|요리|소스)?(?:느낌|처럼|같은(?:질감|식감|느낌|부드러))
       | (?:[\d./\u2044~]+(?:큰술|작은술|스푼|컵|g|ml|개|마리))?
         대신에?,?
-        (?!넣|쓰|써|사용|활용|이용|추가|곁들|다져|갈아|볶아|끓여|풀어
-          |조금|약간|살짝|소량|적당|한|반|그대로|따로|바로|새로|함께|같이)
-        [가-힣,/]{1,20}?(?:을|를|으로|로|\d)
+        (?:(?:활용|사용|대체)(?:가능한|할수있는) | 쓸수있는 | (?!넣|쓰|써|사용|활용|이용|추가|곁들|다져
+          |갈아|볶아|끓여|풀어|조금|약간|살짝|소량|적당|한|반|그대로|따로|바로|새로|함께|같이)
+        [가-힣,/()]{1,30}?(?:을|를|으로|로|\d))
     )
 """, re.VERBOSE)
 
@@ -156,14 +169,21 @@ def _spans(term, text):
 
 def _check_text(text, terms, kind):
     text = _plain(text)
-    spans = {span for term in terms for span in _spans(term, text)}
-    for start, end in spans:
-        # "콩" inside "콩나물" is judged once, as "콩나물".
-        if any(a <= start and end <= b and (a, b) != (start, end) for a, b in spans):
-            continue
-        tail = _squeeze(text[end:])
-        if not (REMOVAL.match(tail) or kind == "chat" and CHAT_MENTION.match(tail)):
+    found = {span for term in terms for span in _spans(term, text)}
+    # "콩" inside "콩나물" is judged once, as "콩나물".
+    spans = sorted((start, end) for start, end in found
+                   if not any(a <= start and end <= b and (a, b) != (start, end) for a, b in found))
+    marked = ""  # The text after the current food, with other excluded foods as ◇.
+    following = len(text)
+    for start, end in reversed(spans):
+        marked = text[end:following] + marked
+        # Rice noodles are the usual replacement for wheat noodles.
+        rice = kind == "chat" and text[start:end] == "국수" and text[:start].endswith("쌀")
+        if not (rice or REMOVAL.match(_squeeze(text[end:]))
+                or kind == "chat" and CHAT_MENTION.match(_squeeze(marked.split("\n", 1)[0]))):
             raise ExclusionViolationError()
+        marked = ("쌀국수" if rice else "◇") + marked
+        following = start
 
 
 def check_exclusions(profile: dict, content: str | dict, kind: str) -> None:
