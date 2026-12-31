@@ -130,6 +130,45 @@ class ChatSafetyTests(unittest.TestCase):
         with self.assertRaises(ExclusionViolationError):
             self.check("밀 대신 밀가루를 쓰세요.", "밀")
 
+    def test_blocks_hidden_ingredients(self):
+        for allergy, foods in {
+            "갑각류": "새우 새우젓 굴소스 게맛살 까나리액젓 가재 대하 젓갈",
+            "우유": "버터 치즈 크림 연유 요거트", "달걀": "계란 메추리알 지단 노른자 마요네즈",
+            "땅콩": "땅콩버터 피넛버터", "견과류": "아몬드 피칸 마카다미아 땅콩 잣",
+            "밀": "밀가루 통밀 국수 라면 컵라면 파스타 식빵 부침가루 만두 간장 국간장 고추장 된장",
+            "대두": "두부 순두부 고추장 쌈장 청국장 콩나물 콩 유부 두유 간장",
+            "조개류": "조개 굴 생굴 굴전 꼬막 바지락 굴소스",
+            "생선": "갈치 명태 황태 조기 대구 가쓰오부시 참치 어묵",
+        }.items():
+            for food in foods.split():
+                for text in (f"{food} 1큰술을 넣으세요.", f"- **{food}** 조금"):
+                    with self.subTest(allergy=allergy, text=text), \
+                            self.assertRaises(ExclusionViolationError):
+                        self.check(text, allergy)
+        for name in ("계란", "콩", "밀가루", "우유 알레르기"):
+            with self.subTest(name=name), self.assertRaises(ExclusionViolationError):
+                self.check({"계란": "달걀", "콩": "두부", "밀가루": "국수"}.get(name, "치즈") + " 추가", name)
+
+    def test_allows_everyday_words(self):
+        for allergy, text in [
+            ("밀", "매운 음식이라면 물을 더하세요."), ("밀", "반죽을 밀어서 밀폐 용기에 담으세요."),
+            ("대두", "양념을 모두 부어 약불을 모두 유지하세요."), ("대두", "땅콩을 뿌리고 미소를 지으세요."),
+            ("조개류", "팬을 굴리며 익히세요."), ("생선", "맛에 대하여 조기에 확인하세요."),
+            ("갑각류", "물을 먼저 넣는 게 좋아요."), ("갑각류", "두껍게 장식하고 가볍게 섞으세요."),
+            ("갑각류", "국물에 대하여 설명할 게 없어요."), ("달걀", "10분까지 단단히 누르세요."),
+            ("가지", "두 가지 방법과 여러 가지 채소, 3가지 양념이 있어요."), ("고수", "불 세기를 고수하세요."),
+        ]:
+            for kind, content in (("chat", text), ("scan", {"overview": text, "recipes": []})):
+                with self.subTest(text=text, kind=kind):
+                    self.check(content, allergy, kind=kind)
+        for text in ("가지를 볶으세요.", "두부 1모, 가지 1개", "신선한 가지를 써세요."):
+            with self.subTest(text=text), self.assertRaises(ExclusionViolationError):
+                self.check(text, "가지")
+        for text in ("신선한 게를 삶으세요.", "게 1마리", "게가 익으면"):
+            with self.subTest(text=text), self.assertRaises(ExclusionViolationError):
+                self.check(text, "갑각류")
+        self.check("고추장 대신 고춧가루를 쓰세요. 콩나물 대신 숙주를 넣으세요.", "대두")
+
     def test_scan_stays_strict(self):
         result = {"overview": "새우젓 대신 국간장을 쓰세요.", "recipes": []}
         with self.assertRaises(ExclusionViolationError):
@@ -161,6 +200,7 @@ class ChatReplyTests(unittest.TestCase):
         self.assertFalse(body["store"])
         self.assertNotIn("response_format", body)
         self.assertIn("셰프", body["system_instruction"])
+        self.assertIn("알레르기로 다룬다", body["system_instruction"])
         self.assertEqual([step["type"] for step in body["input"]],
                          ["user_input", "model_output", "user_input"])
         self.assertEqual(body["input"][1]["content"][0]["text"], "첫 답변")
