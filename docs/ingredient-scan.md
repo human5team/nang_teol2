@@ -18,6 +18,17 @@ if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 - 400, 413, 415는 기존 스캔 입력 검증 기준을 따른다.
 - 422는 인식된 재료 없음, 429는 호출 제한이다. 재시도 시 Retry-After 초만큼 기다린다.
 - 500은 키 미설정, 403은 권한 오류, 502는 형식 또는 외부 서비스 오류, 504는 시간 초과다.
-- 기존 POST /api/scan의 레시피 생성과 재추천은 후속 작업이다. 검증 통과 후 501을 반환한다.
+
+## POST /api/scan
+
+사진과 프로필을 보내면 재료 인식 후 추천을 요청한다. 이미 인식한 재료가 있다면 사진 대신
+`ingredientsOverride`에 재료 목록 전체를 보내 인식 호출을 생략한다. 추천 단계에서는
+프로필 ID와 이름을 제외한 조리 조건, 메모, 식재료 목록을 Gemini에 전송한다.
+
+성공 시 OpenAPI v1.3의 ScanResult 형식으로 추천 3종을 반환한다. 각 사용 재료는
+입력한 이름과 공백, 분량 순으로 표기한다. 조건에 맞는 요리가 부족하면 422 NO_MATCH,
+응답 구조나 요리 개수가 잘못되면 502 AI_INVALID_OUTPUT, 제외 식품 또는 프로필 위반을
+검출하면 502 AI_CONSTRAINT_FAILED를 반환한다. 제외 식품 검사는 키워드 기반이며
+모든 알레르기 유발 성분을 검출할 수 없다.
 
 키 없이 `backend/.venv/Scripts/python.exe -m unittest discover -s backend -v`로 SDK의 HTTP 전송을 대체한 테스트를 실행할 수 있다. 실제 사진 인식 정확도와 모델 권한은 별도 확인이 필요하다.

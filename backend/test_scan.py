@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from app import app, pending
+from app import app
 from schemas.scan_schema import validate_scan
 
 PROFILE = dict(id="solo", name="자취", servings=1, allergies=None,
@@ -25,10 +25,13 @@ class ScanTests(unittest.TestCase):
         self.client = app.test_client()
 
     def check(self, status, code, **kwargs):
-        with patch("app.pending", wraps=pending) as next_step:
+        with patch("app.generate_recipes", return_value={}) as next_step:
             response = self.client.post("/api/scan", **kwargs)
-            self.assertEqual(next_step.call_count, int(status == 501))
+            self.assertEqual(next_step.call_count, int(status == 200))
         self.assertEqual(response.status_code, status)
+        if status == 200:
+            self.assertEqual(response.status_code, 200)
+            return
         error = response.json["error"]
         self.assertEqual(error["code"], code)
         self.assertEqual(error["requestId"], response.headers["X-Request-ID"])
@@ -38,7 +41,7 @@ class ScanTests(unittest.TestCase):
     def test_valid_photos(self):
         for fmt in ("JPEG", "PNG", "WEBP", "GIF"):
             with self.subTest(fmt=fmt):
-                self.check(501, "NOT_IMPLEMENTED", json=photo(fmt, (1280, 10)))
+                self.check(200, None, json=photo(fmt, (1280, 10)))
 
     def test_first_frame(self):
         with Image.new("RGB", (20, 10), "blue") as second:
@@ -63,7 +66,7 @@ class ScanTests(unittest.TestCase):
     def test_body_limit(self):
         limit = app.config["MAX_CONTENT_LENGTH"]
         body = json.dumps(photo()).encode().ljust(limit)
-        self.check(501, "NOT_IMPLEMENTED", data=body, content_type="application/json")
+        self.check(200, None, data=body, content_type="application/json")
         self.check(413, "BODY_TOO_LARGE", data=body + b" ", content_type="text/plain")
 
     def test_request_order(self):
@@ -80,7 +83,7 @@ class ScanTests(unittest.TestCase):
         for items in ([], None, [" "], [False], ["가"*41], ["오이", " 오이 "], list(range(31))):
             self.check(400, "INVALID_INGREDIENTS", json=dict(profile=PROFILE, ingredientsOverride=items))
         data = dict(profile=PROFILE, ingredientsOverride=[str(i) for i in range(30)])
-        self.check(501, "NOT_IMPLEMENTED", json=data)
+        self.check(200, None, json=data)
         data["ingredientsOverride"] = [" 대파 ", "두부"]
         _, items = validate_scan(json.dumps(data).encode(), "application/json")
         self.assertEqual(items, ["대파", "두부"])
