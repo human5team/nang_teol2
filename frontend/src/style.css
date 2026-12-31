@@ -103,9 +103,15 @@ h1 { font-size: clamp(1.65rem, 4vw, 2.5rem); font-weight: 800; letter-spacing: -
 }
 .hero > div { padding: clamp(1.25rem, 4vw, 3rem); }
 .hero img { width: 100%; height: 100%; object-fit: cover; }
-.hero p { margin-top: .6rem; color: #6c4934; }
+.hero p { margin-top: .6rem; color: #6c4934; text-wrap: balance; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.6rem; }
 .actions button { min-height: 48px; }
+@media (max-width: 639px) {
+  .photo-actions .control { flex: 1 0 auto; padding-inline: .45rem; font-size: .875rem; }
+  .photo-actions .control.danger { flex-grow: 0; }
+  .profile-bar .control { flex: 1 0 auto; }
+  .profile-bar p { text-wrap: balance; }
+}
 @media (max-width: 760px) {
   .hero { grid-template-columns: 1fr; position: relative; }
   .hero img { position: absolute; right: 1rem; top: 1.25rem; width: min(28%, 7rem); height: auto; border-radius: 1rem; }

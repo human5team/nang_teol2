@@ -19,6 +19,13 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
   const [profileSnapshot, setProfileSnapshot] = useState('')
   const [result, setResult] = useState<Recommendation | null>(null)
   const [revision, setRevision] = useState(0)
+  const resultsHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    const heading = resultsHeading.current
+    if (heading && !heading.closest('[hidden]') && heading.getBoundingClientRect().top > window.innerHeight / 2) {
+      heading.scrollIntoView({ block: 'start' })
+    }
+  }, [revision])
   const [resultItems, setResultItems] = useState<string[]>([])
   const profileKey = JSON.stringify(activeProfile)
   const changed = profileSnapshot !== profileKey
@@ -165,9 +172,9 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
     {result && (outdated
       ? <p className="text-sm text-muted">이전 추천은 현재 조건과 달라 숨겼습니다.</p>
       : <section className="grid gap-3" aria-live="polite">
-        <h2 className="text-xl font-bold">맞춤 요리 3가지</h2>
+        <h2 ref={resultsHeading} className="text-xl font-bold">맞춤 요리 3가지</h2>
         <p>{result.overview}</p>
-        <p role="note" className="text-sm text-action">{result.allergyCheckNote}</p>
+        <p role="note" className="rounded-control bg-cream p-3 text-sm text-action">{result.allergyCheckNote}</p>
         <RecipeDetails key={revision} recipes={result.recipes} />
       </section>)}
   </section>

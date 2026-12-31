@@ -61,7 +61,7 @@ export default function ScanPage() {
   return <section className="surface grid min-w-0 gap-5" aria-label="재료 사진 준비">
     <input hidden type="file" accept="image/*" ref={picker} onChange={onPick} />
     <input hidden type="file" accept="image/*" capture="environment" ref={camera} onChange={onPick} />
-    <div className={`grid gap-4 rounded-panel border-2 border-dashed p-4 text-center sm:p-6
+    <div className={`grid gap-3 rounded-panel border-2 border-dashed p-3 text-center sm:gap-4 sm:p-6
         ${dragging ? 'border-accent bg-orange-50' : 'border-line bg-cream'}`}
       onDragOver={event => {
         event.preventDefault()
@@ -94,7 +94,7 @@ export default function ScanPage() {
       </button>}
       {busy && <LoadingIndicator label="사진을 처리하고 있습니다" />}
       {error && <ErrorBanner>{error}</ErrorBanner>}
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="photo-actions flex flex-wrap justify-center gap-2">
         <Button variant="primary" onClick={() => picker.current?.click()}>
           <Upload size={18} aria-hidden />{photo ? '사진 변경' : '사진 선택'}
         </Button>
@@ -108,7 +108,7 @@ export default function ScanPage() {
     </div>
     {photo
       ? <div hidden={busy}><IngredientRecognition key={photo.revision} photo={photo} /></div>
-      : <p className="text-sm text-muted">식재료 인식을 요청할 때만 사진을 전송합니다.</p>}
+      : null}
     <div>
       <h2 className="mb-3 font-bold">예시 사진으로 체험하기</h2>
       <div className="grid grid-cols-2 gap-3">
@@ -119,5 +119,6 @@ export default function ScanPage() {
         </button>)}
       </div>
     </div>
+    {!photo && <p className="text-sm text-muted">식재료 인식을 요청할 때만 사진을 전송합니다.</p>}
   </section>
 }
