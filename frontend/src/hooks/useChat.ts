@@ -51,7 +51,7 @@ export function useChat(recipe?: Recipe | null) {
     }
   }, [waiting])
 
-  async function ask(text: string) {
+  async function ask(text: string, context = recipe) {
     // The ref also blocks a second call made before the next render.
     const question = text.trim()
     if (request.current || !canAsk || !question) return
@@ -63,7 +63,7 @@ export function useChat(recipe?: Recipe | null) {
     setError('')
     let failure = ''
     try {
-      const result = await sendChat(next, activeProfile, current.controller.signal, recipe)
+      const result = await sendChat(next, activeProfile, current.controller.signal, context)
       if (request.current !== current) return
       if (result.kind === 'reply') {
         const stored = persistMessages([...next, newMessage('assistant', result.text, activeProfile.name)])
@@ -92,6 +92,12 @@ export function useChat(recipe?: Recipe | null) {
     }
   }
 
+  /** Asks about something new, so the selected recipe is not sent. */
+  function askIdea(question: string) {
+    if (canAsk) void ask(question, null)
+    else restoreDraft(question)
+  }
+
   function send() {
     if (!canAsk || !draft.trim()) return
     setDraft('')
@@ -109,5 +115,5 @@ export function useChat(recipe?: Recipe | null) {
     setUnsaved(false)
   }
 
-  return { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, send, clear }
+  return { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, askIdea, send, clear }
 }
