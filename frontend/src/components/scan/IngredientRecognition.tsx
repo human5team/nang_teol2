@@ -5,30 +5,8 @@ import { useProfile } from '../../hooks/useProfile'
 import type { PreparedImage } from '../../services/imageProcessing'
 import { Button, ErrorBanner, LoadingIndicator, TextInput } from '../common/Controls'
 
-interface RecipePreview {
-  id: string
-  title: string
-  summary: string
-  cookTime: string
-  difficulty: string
-  applianceUsed: string
-}
-
-interface Recommendation {
-  overview: string
-  allergyCheckNote: string
-  recipes: RecipePreview[]
-}
-
-function isRecommendation(value: unknown): value is Recommendation {
-  if (!value || typeof value !== 'object') return false
-  const data = value as Record<string, unknown>
-  return typeof data.overview === 'string' && typeof data.allergyCheckNote === 'string'
-    && Array.isArray(data.recipes) && data.recipes.length === 3
-    && data.recipes.every(recipe => recipe &&
-      ['id', 'title', 'summary', 'cookTime', 'difficulty', 'applianceUsed']
-        .every(key => typeof recipe[key] === 'string' && recipe[key].trim()))
-}
+import { isRecommendation, type Recommendation } from '../../types/recipe'
+import RecipeDetails from './RecipeDetails'
 
 export default function IngredientRecognition({ photo }: { photo: PreparedImage }) {
   const { activeProfile, needsSelection } = useProfile()
@@ -40,6 +18,7 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
   const [inputError, setInputError] = useState('')
   const [profileSnapshot, setProfileSnapshot] = useState('')
   const [result, setResult] = useState<Recommendation | null>(null)
+  const [revision, setRevision] = useState(0)
   const [resultItems, setResultItems] = useState<string[]>([])
   const profileKey = JSON.stringify(activeProfile)
   const changed = profileSnapshot !== profileKey
@@ -101,6 +80,7 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
           setError('추천 요리 3종을 확인할 수 없습니다. 다시 시도해 주세요.')
           return
         }
+        setRevision(previous => previous + 1)
         setResult(data)
         setResultItems(items)
         setProfileSnapshot(profileKey)
@@ -188,13 +168,7 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
         <h2 className="text-xl font-bold">맞춤 요리 3가지</h2>
         <p>{result.overview}</p>
         <p role="note" className="text-sm text-action">{result.allergyCheckNote}</p>
-        <div className="grid gap-3 md:grid-cols-3">
-          {result.recipes.map(recipe => <article className="rounded-control bg-cream p-4" key={recipe.id}>
-            <h3 className="font-bold">{recipe.title}</h3>
-            <p className="my-2 text-sm text-muted">{recipe.cookTime} · {recipe.difficulty} · {recipe.applianceUsed}</p>
-            <p>{recipe.summary}</p>
-          </article>)}
-        </div>
+        <RecipeDetails key={revision} recipes={result.recipes} />
       </section>)}
   </section>
 }
