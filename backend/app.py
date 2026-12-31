@@ -1,10 +1,13 @@
+import logging
 from pathlib import Path
+from time import perf_counter
+from traceback import extract_tb
 from uuid import uuid4
 
 from dotenv import load_dotenv
 
 from flask import Flask, g, jsonify, request
-from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 if __package__:
     from .services.chat_service import generate_reply
@@ -22,18 +25,31 @@ else:
 load_dotenv(Path(__file__).with_name(".env"))
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024
+app.logger.setLevel(logging.INFO)
 
 
 @app.before_request
 def assign_request_id():
     g.request_id = uuid4().hex
+    g.started = perf_counter()
 
 
 @app.after_request
 def set_headers(response):
     response.headers["X-Request-ID"] = g.request_id
     response.headers["Cache-Control"] = "no-store"
+    log_request(response)
     return response
+
+
+def log_request(response):
+    """Never log the query, body, profile, photo or model output: they can be personal."""
+    body = response.get_json(silent=True) if response.status_code >= 400 else None
+    error = body.get("error") if isinstance(body, dict) else None
+    # %r keeps a line break in the path from starting a fake log line.
+    app.logger.info("request id=%s path=%r status=%d ms=%d code=%s", g.request_id, request.path,
+                    response.status_code, (perf_counter() - g.started) * 1000,
+                    error.get("code") if isinstance(error, dict) else "-")
 
 
 @app.get("/api/health")
@@ -48,6 +64,29 @@ def error_response(status, code, message, field=None, retry_after=None):
     if retry_after:
         response.headers["Retry-After"] = str(retry_after)
     return response, status
+
+
+@app.errorhandler(404)
+def not_found(_exc):
+    return error_response(404, "NOT_FOUND", "요청한 API가 없습니다.")
+
+
+@app.errorhandler(405)
+def method_not_allowed(exc):
+    response, status = error_response(405, "METHOD_NOT_ALLOWED", "지원하지 않는 요청 방식입니다.")
+    response.headers["Allow"] = ", ".join(sorted(exc.valid_methods or ()))
+    return response, status
+
+
+@app.errorhandler(Exception)
+def unexpected_error(exc):
+    if isinstance(exc, HTTPException):
+        return exc
+    # The message can quote user input, so log only the type and where it happened.
+    frame = extract_tb(exc.__traceback__)[-1]
+    app.logger.error("unexpected id=%s type=%s at=%s:%s", g.request_id, type(exc).__name__,
+                     Path(frame.filename).name, frame.lineno)
+    return error_response(500, "INTERNAL_ERROR", "서버 처리 중 오류가 발생했습니다.")
 
 
 @app.post("/api/chef/chat")
