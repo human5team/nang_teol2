@@ -15,7 +15,7 @@ export default function ScanPage() {
   const picker = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const sequence = useRef(0)
-  const [photo, setPhoto] = useState<PreparedImage | null>(null)
+  const [photo, setPhoto] = useState<(PreparedImage & { revision: number }) | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -42,7 +42,7 @@ export default function ScanPage() {
       }
       if (id !== sequence.current) return
       const result = await prepareImage(file)
-      if (id === sequence.current) setPhoto(result)
+      if (id === sequence.current) setPhoto({ ...result, revision: id })
     } catch (err) {
       if (id === sequence.current) {
         setError(err instanceof Error ? err.message : '사진을 다시 선택해 주세요.')
@@ -106,8 +106,8 @@ export default function ScanPage() {
         </Button>}
       </div>
     </div>
-    {photo && !busy
-      ? <IngredientRecognition photo={photo} />
+    {photo
+      ? <div hidden={busy}><IngredientRecognition key={photo.revision} photo={photo} /></div>
       : <p className="text-sm text-muted">식재료 인식을 요청할 때만 사진을 전송합니다.</p>}
     <div>
       <h2 className="mb-3 font-bold">예시 사진으로 체험하기</h2>
