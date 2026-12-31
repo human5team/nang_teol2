@@ -1,5 +1,6 @@
 import type { Turn } from '../types/chat'
 import type { TasteProfile } from '../types/profile'
+import type { Recipe } from '../types/recipe'
 
 type ChatResult =
   | { kind: 'reply'; text: string }
@@ -8,12 +9,13 @@ type ChatResult =
 const RECENT_TURNS = 14
 
 export async function sendChat(turns: Turn[], profile: TasteProfile,
-  signal: AbortSignal): Promise<ChatResult> {
+  signal: AbortSignal, recipeContext?: Recipe | null): Promise<ChatResult> {
   const messages = turns.slice(-RECENT_TURNS).map(({ role, text }) => ({ role, text }))
   const response = await fetch('/api/chef/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile, messages }),
+    // The server rejects null, so the key is left out when no recipe is selected.
+    body: JSON.stringify({ profile, messages, ...(recipeContext && { recipeContext }) }),
     signal,
   })
   const data = await response.json().catch((error: unknown) => {

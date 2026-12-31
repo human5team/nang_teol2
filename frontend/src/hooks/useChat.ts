@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { sendChat } from '../services/chat'
 import { clearMessages, persistMessages, restoreMessages } from '../services/chatStorage'
 import type { ChatMessage } from '../types/chat'
+import type { Recipe } from '../types/recipe'
 import { useProfile } from './useProfile'
 
 function newMessage(role: ChatMessage['role'], text: string, profileName: string): ChatMessage {
@@ -10,7 +11,7 @@ function newMessage(role: ChatMessage['role'], text: string, profileName: string
   return { id, role, text, createdAt: new Date().toISOString(), profileName }
 }
 
-export function useChat() {
+export function useChat(recipe?: Recipe | null) {
   const { activeProfile, needsSelection } = useProfile()
   const profileKey = JSON.stringify(activeProfile)
   const request = useRef<{ controller: AbortController; question: string } | null>(null)
@@ -62,7 +63,7 @@ export function useChat() {
     setError('')
     let failure = ''
     try {
-      const result = await sendChat(next, activeProfile, current.controller.signal)
+      const result = await sendChat(next, activeProfile, current.controller.signal, recipe)
       if (request.current !== current) return
       if (result.kind === 'reply') {
         const stored = persistMessages([...next, newMessage('assistant', result.text, activeProfile.name)])

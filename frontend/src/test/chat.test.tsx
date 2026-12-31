@@ -1,9 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { expect, it, vi } from 'vitest'
 import App from '../App'
 import RichText from '../components/chat/RichText'
+import { ProfileProvider, useProfileState } from '../hooks/useProfile'
+import ChatPage from '../pages/ChatPage'
 import { persistMessages, restoreMessages } from '../services/chatStorage'
+import type { Recipe } from '../types/recipe'
+import { recommendation } from './fixture'
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const input = () => screen.getByLabelText('질문')
@@ -232,4 +237,41 @@ it('확인한 뒤에만 대화를 지우고 첫 화면으로 돌아간다', asyn
   await user.type(input(), '{Enter}')
   await screen.findByText('새 답변')
   expect(body(2).messages).toEqual([{ role: 'user', text: '쓰던 글' }])
+})
+
+it('선택한 레시피 전체를 후속 질문마다 보내고 해제하면 보내지 않는다', async () => {
+  const [first, second] = recommendation.recipes
+  function RecipeHarness() {
+    const [recipe, setRecipe] = useState<Recipe | null>(first)
+    return <ProfileProvider value={useProfileState()}>
+      <button onClick={() => setRecipe(second)}>다른 요리</button>
+      <ChatPage active recipe={recipe} onClearRecipe={() => setRecipe(null)} />
+    </ProfileProvider>
+  }
+  const user = userEvent.setup()
+  const api = vi.fn<typeof fetch>().mockImplementation(async () => reply('답변'))
+  api.mockResolvedValueOnce(Response.json({ error: { message: '선택한 레시피 형식을 확인해 주세요.' } }, { status: 400 }))
+  vi.stubGlobal('fetch', api)
+  render(<RecipeHarness />)
+  const body = (call: number) => JSON.parse(String(api.mock.calls[call][1]?.body))
+  const selected = () => screen.queryByRole('group', { name: '질문 중인 요리' })
+  expect(selected()).toHaveTextContent(first.title)
+
+  await user.type(input(), '간장이 없어{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('레시피 형식')
+  await user.click(button('보내기'))
+  await screen.findByText('답변')
+  expect(body(0).recipeContext).toEqual(first)
+  expect(body(1).recipeContext).toEqual(first)
+
+  await user.click(button('다른 요리'))
+  await user.click(button('맵기를 조절하는 방법을 알려줘.'))
+  await waitFor(() => expect(screen.getAllByText('답변')).toHaveLength(2))
+  expect(body(2).recipeContext).toEqual(second)
+
+  await user.click(button('요리 선택 해제'))
+  expect(selected()).not.toBeInTheDocument()
+  await user.type(input(), '다른 질문{Enter}')
+  await waitFor(() => expect(screen.getAllByText('답변')).toHaveLength(3))
+  expect(body(3)).not.toHaveProperty('recipeContext')
 })

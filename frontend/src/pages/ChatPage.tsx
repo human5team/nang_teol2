@@ -1,8 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { ChefHat, Send, Trash2 } from 'lucide-react'
+import { ChefHat, Send, Trash2, X } from 'lucide-react'
 import { Button, ErrorBanner, LoadingIndicator } from '../components/common/Controls'
 import RichText from '../components/chat/RichText'
 import { useChat } from '../hooks/useChat'
+import type { Recipe } from '../types/recipe'
 
 function Question({ text }: { text: string }) {
   return <p className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-control bg-action px-4 py-3 text-white">
@@ -23,8 +24,15 @@ const followUps = [
   '남은 재료는 어떻게 보관하면 좋아?',
 ]
 
-export default function ChatPage({ active }: { active: boolean }) {
-  const { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, send, clear } = useChat()
+interface ChatPageProps {
+  active: boolean
+  /** The recipe being asked about. It is sent with every question until it is cleared. */
+  recipe?: Recipe | null
+  onClearRecipe?: () => void
+}
+
+export default function ChatPage({ active, recipe, onClearRecipe }: ChatPageProps) {
+  const { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, send, clear } = useChat(recipe)
   const input = useRef<HTMLTextAreaElement>(null)
   const started = messages.length > 0 || !!pending
   const latest = useRef<HTMLLIElement>(null)
@@ -68,8 +76,15 @@ export default function ChatPage({ active }: { active: boolean }) {
     </ol></div>
     {error && <ErrorBanner>{error}</ErrorBanner>}
     {unsaved && <ErrorBanner>저장소를 사용할 수 없어 새로고침하면 최근 대화가 사라집니다.</ErrorBanner>}
+    {recipe && <div role="group" aria-label="질문 중인 요리"
+      className="flex items-center justify-between gap-3 rounded-control bg-cream px-4 py-2">
+      <p className="min-w-0 text-sm"><strong className="text-action">{recipe.title}</strong>에 대해 질문합니다.</p>
+      {onClearRecipe && <Button aria-label="요리 선택 해제" disabled={!!pending} onClick={onClearRecipe}>
+        <X size={17} aria-hidden />해제
+      </Button>}
+    </div>}
     <div role="group" aria-label="추천 질문" className="flex flex-wrap gap-2">
-      {(started ? followUps : starters).map(question =>
+      {(started || recipe ? followUps : starters).map(question =>
         <Button key={question} className="!shrink text-left" disabled={!canAsk}
           onClick={() => void ask(question)}>{question}</Button>)}
     </div>
@@ -80,7 +95,7 @@ export default function ChatPage({ active }: { active: boolean }) {
       <label htmlFor="chat-question" className="font-bold">질문</label>
       <div className="flex items-end gap-2">
         <textarea ref={input} id="chat-question" className="field min-h-20 flex-1 resize-none" rows={2} maxLength={8000}
-          placeholder="예: 두부랑 대파로 뭘 만들 수 있을까?" value={draft} readOnly={!!pending}
+          placeholder={recipe ? '예: 간장이 떨어졌는데 뭘 넣지?' : '예: 두부랑 대파로 뭘 만들 수 있을까?'} value={draft} readOnly={!!pending}
           onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} />
         <Button type="submit" variant="primary" disabled={!canAsk || !draft.trim()}>
           <Send size={18} aria-hidden />{wait > 0 ? `${wait}초 후` : '보내기'}
