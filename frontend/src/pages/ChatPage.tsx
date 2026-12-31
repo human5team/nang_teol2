@@ -29,14 +29,22 @@ interface ChatPageProps {
   /** The recipe being asked about. It is sent with every question until it is cleared. */
   recipe?: Recipe | null
   onClearRecipe?: () => void
+  /** A question chosen on the home screen. Each new object is asked once. */
+  idea?: { question: string } | null
 }
 
-export default function ChatPage({ active, recipe, onClearRecipe }: ChatPageProps) {
-  const { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, send, clear } = useChat(recipe)
+export default function ChatPage({ active, recipe, onClearRecipe, idea }: ChatPageProps) {
+  const { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, askIdea, send, clear } = useChat(recipe)
   const input = useRef<HTMLTextAreaElement>(null)
   const started = messages.length > 0 || !!pending
   const latest = useRef<HTMLLIElement>(null)
   const lastQuestion = pending ? messages.length : messages.length - 2
+
+  useEffect(() => {
+    if (!idea) return
+    onClearRecipe?.()
+    askIdea(idea.question)
+  }, [idea])
 
   // Keep the newest question at the top so that a long answer is read from its start.
   useEffect(() => {
