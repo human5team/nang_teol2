@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { Camera, ImagePlus, Trash2, Upload } from 'lucide-react'
 import { Button, ErrorBanner, LoadingIndicator } from '../components/common/Controls'
 import { prepareImage, type PreparedImage } from '../services/imageProcessing'
+import IngredientRecognition from '../components/scan/IngredientRecognition'
 import fridge from '../assets/scan/fridge.jpg'
 import table from '../assets/scan/table.jpg'
 
@@ -105,7 +106,9 @@ export default function ScanPage() {
         </Button>}
       </div>
     </div>
-    <p className="text-sm text-muted">사진은 이 화면에서만 처리하며 서버로 전송하지 않습니다. AI 분석은 준비 중입니다.</p>
+    {photo && !busy
+      ? <IngredientRecognition photo={photo} />
+      : <p className="text-sm text-muted">식재료 인식을 요청할 때만 사진을 전송합니다.</p>}
     <div>
       <h2 className="mb-3 font-bold">예시 사진으로 체험하기</h2>
       <div className="grid grid-cols-2 gap-3">
