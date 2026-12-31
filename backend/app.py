@@ -7,9 +7,11 @@ from flask import Flask, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 if __package__:
+    from .services.recipe_service import generate_recipes
     from .services.ingredient_service import RecognitionError, recognize_ingredients
     from .schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 else:
+    from services.recipe_service import generate_recipes
     from services.ingredient_service import RecognitionError, recognize_ingredients
     from schemas.scan_schema import ProfileValidationError, ScanError, validate_scan
 
@@ -55,7 +57,7 @@ def scan(ingredients_only):
     try:
         # Enforce the byte limit before checking content type or parsing JSON.
         body = request.get_data(cache=False)
-        _, source = validate_scan(body, request.mimetype)
+        profile, source = validate_scan(body, request.mimetype)
     except RequestEntityTooLarge:
         return jsonify(error={
             "code": "BODY_TOO_LARGE",
@@ -70,7 +72,7 @@ def scan(ingredients_only):
         }), exc.status
     try:
         if not ingredients_only:
-            return pending()
+            return jsonify(generate_recipes(profile, source))
         if isinstance(source, list):
             return jsonify(error={
                 "code": "INVALID_SCAN_INPUT", "message": "인식할 사진을 선택해 주세요.",
