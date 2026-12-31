@@ -89,6 +89,30 @@ it('불완전한 추천을 표시하지 않고 같은 재료로 재시도한다'
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
+it('빈 오류 응답에서도 HTTP 상태를 표시하고 재시도를 허용한다', async () => {
+  const { user, api } = await recognize()
+  api.mockResolvedValueOnce(new Response(null, { status: 502 }))
+  await user.click(button(/이 재료로/))
+  expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+  expect(button(/이 재료로/)).toBeEnabled()
+})
+
+it('네트워크 오류가 발생해도 선택한 재료를 유지한다', async () => {
+  const { user, api } = await recognize()
+  api.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await user.click(button(/이 재료로/))
+  expect(await screen.findByRole('alert')).toHaveTextContent('서버 연결')
+  expect(button('두부 삭제')).toBeEnabled()
+})
+
+it('호출 제한이 끝나면 재추천 버튼을 다시 활성화한다', async () => {
+  const { user, api } = await recognize()
+  api.mockResolvedValueOnce(new Response('busy', { status: 429, headers: { 'Retry-After': '1' } }))
+  await user.click(button(/이 재료로/))
+  expect(await screen.findByRole('alert')).toHaveTextContent('요청이 많습니다')
+  await waitFor(() => expect(button(/이 재료로/)).toBeEnabled(), { timeout: 2500 })
+})
+
 it('프로필 전환 시 이전 요청을 취소하고 늦게 도착한 결과를 무시한다', async () => {
   const { user, api } = await recognize()
   let finish!: (response: Response) => void

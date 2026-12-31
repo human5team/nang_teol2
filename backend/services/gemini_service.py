@@ -45,4 +45,7 @@ def generate_json(inputs: list, schema: dict, timeout: float = 45) -> str:
         if status == 504 or isinstance(exc, (TimeoutError, httpx.TimeoutException, APITimeoutError)):
             raise RecognitionError(504, "AI_TIMEOUT", "AI 응답 시간이 초과되었습니다.") from exc
         raise RecognitionError(502, "AI_UPSTREAM_ERROR", "AI 서비스 연결에 실패했습니다.") from exc
-    return interaction.output_text
+    text = interaction.output_text
+    if not isinstance(text, str) or not text.strip():
+        raise RecognitionError(502, "AI_INVALID_OUTPUT", "AI 응답이 비어 있습니다. 다시 시도해 주세요.")
+    return text

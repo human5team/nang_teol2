@@ -3,9 +3,9 @@ import { ScanLine, X, Plus } from 'lucide-react'
 import { cleanList } from '../../types/profile'
 import { useProfile } from '../../hooks/useProfile'
 import type { PreparedImage } from '../../services/imageProcessing'
+import { scan } from '../../services/scan'
+import type { Recommendation } from '../../types/recipe'
 import { Button, ErrorBanner, LoadingIndicator, TextInput } from '../common/Controls'
-
-import { isRecommendation, type Recommendation } from '../../types/recipe'
 import RecipeDetails from './RecipeDetails'
 
 export default function IngredientRecognition({ photo }: { photo: PreparedImage }) {
@@ -31,6 +31,8 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
   const changed = profileSnapshot !== profileKey
   const outdated = changed || JSON.stringify(items) !== JSON.stringify(resultItems)
   const [wait, setWait] = useState(0)
+  const retryAt = useRef(0)
+  const waiting = wait > 0
 
   useEffect(() => {
     setError('')
@@ -52,10 +54,15 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
   }
 
   useEffect(() => {
-    if (!wait) return
-    const timer = window.setTimeout(() => setWait(wait - 1), 1000)
-    return () => window.clearTimeout(timer)
-  }, [wait])
+    if (!waiting) return
+    const update = () => setWait(Math.max(0, Math.ceil((retryAt.current - Date.now()) / 1000)))
+    const timer = window.setInterval(update, 1000)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [waiting])
 
   async function requestScan(mode: 'photo' | 'recipe') {
     if (current.current || needsSelection || wait) return
@@ -67,40 +74,23 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
     setBusy(mode)
     setError('')
     try {
-      const { imageBase64, mimeType } = photo
-      const payload = recipe ? { ingredientsOverride: items } : { imageBase64, mimeType }
-      const response = await fetch(recipe ? '/api/scan' : '/api/scan/ingredients', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, profile: activeProfile }),
-        signal: controller.signal,
-      })
-      const data = await response.json()
+      const response = await scan(recipe ? items : photo, activeProfile, controller.signal)
       if (controller !== current.current) return
-      if (!response.ok) {
-        if (response.status === 429) setWait(Number(response.headers.get('Retry-After')) || 60)
-        setError(typeof data?.error?.message === 'string' ? data.error.message : '요청에 실패했습니다.')
+      if (response.kind === 'error') {
+        const delay = response.retryAfter ?? 0
+        retryAt.current = Date.now() + delay * 1000
+        setWait(delay)
+        setError(response.message)
         return
       }
-      if (recipe) {
-        if (!isRecommendation(data)) {
-          setError('추천 요리 3종을 확인할 수 없습니다. 다시 시도해 주세요.')
-          return
-        }
-        setRevision(previous => previous + 1)
-        setResult(data)
-        setResultItems(items)
-        setProfileSnapshot(profileKey)
-        return
-      }
-      const names: unknown = data?.recognizedIngredients
-      if (!Array.isArray(names) || !names.length || names.length > 30 ||
-          !names.every(name => typeof name === 'string' && name.trim())) {
-        setError('재료 목록을 확인할 수 없습니다. 다시 시도해 주세요.')
-        return
-      }
-      setItems(cleanList(names))
       setProfileSnapshot(profileKey)
+      if (response.kind === 'recipes') {
+        setRevision(previous => previous + 1)
+        setResult(response.recommendation)
+        setResultItems(items)
+        return
+      }
+      setItems(response.items)
       setDraft('')
       setInputError('')
       setResult(null)
@@ -165,7 +155,7 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
       <Button variant="primary" onClick={() => requestScan('recipe')}
         disabled={!!busy || needsSelection || !!wait || !items.length || !!draft.trim()}>
         {busy === 'recipe' ? <LoadingIndicator label="맞춤 요리 3가지를 찾고 있어요" />
-          : result || changed ? '이 재료로 다시 추천받기' : '이 재료로 추천받기'}
+          : wait ? wait + '초 후 다시 시도' : result || changed ? '이 재료로 다시 추천받기' : '이 재료로 추천받기'}
       </Button>
     </div>}
     {error && <ErrorBanner>{error}</ErrorBanner>}
