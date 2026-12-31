@@ -169,6 +169,49 @@ class ChatSafetyTests(unittest.TestCase):
                 self.check(text, "갑각류")
         self.check("고추장 대신 고춧가루를 쓰세요. 콩나물 대신 숙주를 넣으세요.", "대두")
 
+    # Wording taken from real Gemini replies that were safe but had been blocked.
+    SAFE_MENTIONS = [
+        ("밀", "간장 대체 양념"), ("밀", "글루텐 프리 두부조림"), ("밀", "밀가루 없는 두부조림 양념장"),
+        ("밀", "밀 성분이 없는 양념"), ("밀", "밀 성분이 포함되지 않았는지 확인하세요."),
+        ("밀", "밀(글루텐) 없는 요리"), ("달걀", "달걀 없는 간단 볶음밥"),
+        ("대두", "시금치나물 무침 (대두 성분 제외)"), ("우유", "크림파스타 느낌을 내요."),
+        ("우유", "우유와 유제품 대신 고소한 맛을 내는 감자를 쓰세요."),
+        ("우유", "우유가 들어 있는지 확인하세요."),
+        ("밀", "시판 소스에 밀이나 제외 식품이 포함되지 않았는지 확인하세요."),
+        ("밀", "밀 유래 성분이 포함되어 있지 않은지 확인하세요."), ("밀", "제외 식품(밀 등)이 포함되어 있는지"),
+        ("밀", "밀가루가 포함된 모든 국수류는 사용할 수 없습니다. 쌀국수를 볶으세요."),
+        ("대두", "대두 관련 성분이 포함되었는지 확인하세요."),
+        ("대두", "된장 대신 소금과 액젓(멸치 또는 까나리)을 활용하세요."),
+        ("우유", "우유와 유제품을 사용하지 않고도 크림 같은 질감을 내요."),
+        ("갑각류", "굴소스나 액젓 대신 활용 가능한 대체 양념"), ("갑각류", "새우젓 대신 쓸 수 있는 양념"),
+    ]
+
+    def test_allows_wording_of_real_replies(self):
+        for allergy, text in self.SAFE_MENTIONS:
+            with self.subTest(text=text):
+                self.check(text, allergy)
+            with self.subTest(text=text, kind="scan"), self.assertRaises(ExclusionViolationError):
+                self.check({"overview": text, "recipes": []}, allergy, kind="scan")
+
+    def test_safe_wording_cannot_hide_a_recommendation(self):
+        for allergy, text in [
+            ("밀", "어간장 1큰술"), ("밀", "글루텐 프리 간장 1큰술"), ("밀", "소금을 간장으로 대체하세요."),
+            ("밀", "간장 대체 양념: 된장 1큰술"), ("밀", "밀가루 없는 요리에 간장을 넣으세요."),
+            ("달걀", "달걀 없는 볶음밥에 마요네즈를 뿌리세요."), ("달걀", "달걀은 제외하지 마세요."),
+            ("우유", "두유를 우유로 대체하세요."), ("우유", "크림처럼 진한 치즈를 넣으세요."),
+            ("우유", "치즈 풍미를 더하세요."), ("갑각류", "새우와 게를 넣으세요."),
+            ("갑각류", "새우, 게 대신 버섯을 넣으세요."), ("갑각류", "새우와 간장 대신 소금을 넣으세요."),
+            ("갑각류", "새우 껍질 없는 것으로 준비하세요."), ("갑각류", "새우 같은 해산물을 넣으세요."),
+            ("갑각류", "새우나 버섯을 넣으세요."), ("갑각류", "새우 등을 넣고 뚜껑은 덮지 마세요."),
+            ("갑각류", "새우가 들어 있지 않으면 맛이 없어요."), ("갑각류", "새우와 게 없이는 맛이 없어요."),
+            ("갑각류", "새우가 들어간 요리예요."), ("갑각류", "새우를 제외한 게를 넣으세요."),
+            ("갑각류", "- 새우\n없는 재료는 빼세요."), ("우유", "- 버터\n대체 재료: 마가린"),
+            ("달걀", "- 달걀\n알레르기 유발 성분을 확인하세요."),
+            ("밀", "쌀국수에 간장을 넣으세요."), ("밀", "잔치국수를 끓이세요."), ("갑각류", "새우젓을 대신 쓸 수 있는 요리"),
+        ]:
+            with self.subTest(text=text), self.assertRaises(ExclusionViolationError):
+                self.check(text, allergy)
+
     def test_scan_stays_strict(self):
         result = {"overview": "새우젓 대신 국간장을 쓰세요.", "recipes": []}
         with self.assertRaises(ExclusionViolationError):
