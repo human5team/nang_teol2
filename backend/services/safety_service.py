@@ -16,6 +16,29 @@ RELATED = {
 }
 REMOVAL = re.compile(r"(?:은|는|을|를)?(?:제외했습니다|제외합니다|빼세요|넣지마세요|사용하지마세요)")
 
+# Chat replies may name an excluded food only to leave it out or replace it.
+# "새우젓 대신 국간장을" is safe, but "새우젓을 대신 넣으세요" recommends the excluded food.
+# So "대신" must follow the food directly, and a replacement must come after it.
+CHAT_MENTION = re.compile(r"""
+    (?:젓|살|가루|육수)?['"’”)]*
+    (?:
+        (?:알레르기|알러지)
+      | (?:은|는|을|를)?(?:
+            제외(?:했습니다|합니다|했어요|하고) | 빼세요 | 피하세요 | 피해주세요
+          | (?:넣지|사용하지|쓰지)(?:마세요|말고|않(?:습니다|았습니다|아요|았어요|고))
+        )
+      | 없이(?!는)
+      | (?:[\d./\u2044~]+(?:큰술|작은술|스푼|컵|g|ml|개|마리))?
+        대신에?,?
+        (?!넣|쓰|써|사용|활용|이용|추가|곁들|다져|갈아|볶아|끓여|풀어
+          |조금|약간|살짝|소량|적당|한|반|그대로|따로|바로|새로|함께|같이)
+        [가-힣,/]{1,20}?(?:을|를|으로|로|\d)
+    )
+""", re.VERBOSE)
+# Everyday words that contain a food name: 얇게 살짝, 밀폐 용기, 밀봉.
+FALSE_FRIENDS = {"게살": ("짝",), "밀": ("폐", "봉")}
+CRAB = re.compile(r"(?:^|[\s,])게(?=(?:를|가|는|로|육수|국물|\s|$))")
+
 
 class ExclusionViolationError(ValueError):
     code = "AI_CONSTRAINT_FAILED"
@@ -51,19 +74,33 @@ def _instructions(content, kind):
         raise ValueError("Unknown response kind")
 
 
-def check_exclusions(profile: dict, content: str | dict, kind: str) -> None:
-    """Call after structural validation. Raises on a possible unsafe recommendation."""
+def excluded_terms(profile: dict) -> set[str]:
     terms = set()
     for item in (profile["allergies"] or []) + (profile["dislikes"] or []):
         name = _normalize(item).removesuffix("알레르기").removesuffix("알러지")
         if name:
             terms.add(name)
             terms.update(RELATED.get(name, ()))
+    return terms
+
+
+def _allowed(term, tail, kind):
+    if REMOVAL.match(tail):
+        return True
+    return kind == "chat" and bool(tail.startswith(FALSE_FRIENDS.get(term, ()))
+                                   or CHAT_MENTION.match(tail))
+
+
+def check_exclusions(profile: dict, content: str | dict, kind: str) -> None:
+    """Call after structural validation. Raises on a possible unsafe recommendation."""
+    terms = excluded_terms(profile)
     for text in _instructions(content, kind):
         normalized = _normalize(text)
         for term in terms:
             for match in re.finditer(re.escape(term), normalized):
-                if not REMOVAL.match(normalized, match.end()):
+                if not _allowed(term, normalized[match.end():], kind):
                     raise ExclusionViolationError()
-        if "갑각류" in terms and re.search(r"(?:^|[\s,])게(?:를|가|는|로|육수|국물|\s|$)", text):
-            raise ExclusionViolationError()
+        if "갑각류" in terms:
+            for match in CRAB.finditer(text):
+                if kind != "chat" or not CHAT_MENTION.match(_normalize(text[match.end():])):
+                    raise ExclusionViolationError()
