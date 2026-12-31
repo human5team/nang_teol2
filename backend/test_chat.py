@@ -1,8 +1,15 @@
 import json
+import os
 import unittest
+from unittest.mock import patch
+
+import httpx2
 
 from schemas.chat_schema import ChatError, validate_chat
 from schemas.profile_schema import ProfileValidationError
+from services.chat_service import generate_reply
+from services.gemini_service import RecognitionError
+from services.safety_service import ExclusionViolationError, check_exclusions
 
 
 def turn(text="질문", role="user"):
@@ -93,6 +100,85 @@ class ChatRequestTests(unittest.TestCase):
             self.validate(profile=None, messages=[])
         # Messages are checked before the recipe.
         self.assert_error("INVALID_MESSAGES", "/messages", messages=[], recipeContext=None)
+
+
+class ChatSafetyTests(unittest.TestCase):
+    def check(self, text, *allergies, kind="chat"):
+        check_exclusions({"allergies": list(allergies), "dislikes": None}, text, kind)
+
+    def test_allows_replacing_or_leaving_out(self):
+        for text in ("새우젓 대신 국간장을 쓰세요.", "**새우젓** 대신 국간장 1작은술",
+                     "새우젓 1작은술 대신 국간장 1/2작은술을 넣으세요.",
+                     "‘굴소스’ 대신에 진간장이나 소금으로 간하세요.",
+                     "갑각류 알레르기를 고려했어요.", "새우젓은 제외했습니다.",
+                     "새우 없이 끓이세요.", "액젓은 넣지 말고 소금을 쓰세요.",
+                     "게 대신 버섯을 넣으세요.", "두부를 얇게 살짝 구우세요."):
+            with self.subTest(text=text):
+                self.check(text, "갑각류")
+        self.check("밀폐 용기에 담거나 밀봉하세요.", "밀")
+
+    def test_blocks_recommendations(self):
+        for text in ("간장이 없으면 새우젓을 대신 넣으세요.", "새우젓 대신 넣으세요.",
+                     "새우젓 대신 조금 넣으세요.", "새우젓 대신 그대로 쓰세요.",
+                     "국간장 대신 새우젓을 쓰세요.", "새우젓 대신 액젓을 쓰세요.",
+                     "새우젓 대신 국간장을 쓰고 새우를 볶으세요.",
+                     "새우에 간장 대신 소금을 뿌리세요.", "새우 없이는 맛이 없어요.",
+                     "꽃게 살짝 데치기", "게살 살짝 볶기", "게를 삶으세요."):
+            with self.subTest(text=text), self.assertRaises(ExclusionViolationError):
+                self.check(text, "갑각류")
+        with self.assertRaises(ExclusionViolationError):
+            self.check("밀 대신 밀가루를 쓰세요.", "밀")
+
+    def test_scan_stays_strict(self):
+        result = {"overview": "새우젓 대신 국간장을 쓰세요.", "recipes": []}
+        with self.assertRaises(ExclusionViolationError):
+            self.check(result, "갑각류", kind="scan")
+
+
+class ChatReplyTests(unittest.TestCase):
+    def setUp(self):
+        self.profile = dict(id="secret-id", name="비밀이름", servings=2, allergies=["갑각류"],
+                            dislikes=["오이"], appliances=["전자레인지"], spiceLevel="순한맛")
+        self.enterContext(patch.dict(os.environ, GEMINI_API_KEY="test-only"))
+        self.send = self.enterContext(patch.object(httpx2.Client, "send"))
+
+    def reply(self, text, messages=None, recipe=None):
+        def respond(request, **kwargs):
+            data = {"id": "test", "status": "completed", "steps": [
+                {"type": "model_output", "content": [{"type": "text", "text": text}]}]}
+            return httpx2.Response(200, json=data, request=request)
+
+        self.send.side_effect = respond
+        return generate_reply(self.profile, messages or [turn()], recipe)
+
+    def test_request_sent_to_gemini(self):
+        messages = [turn("첫 질문"), turn("첫 답변", "assistant"), turn("다음 질문")]
+        recipe = {"id": "recipe-id", "title": "두부구이"}
+        self.assertEqual(self.reply("  국간장을 쓰세요.\n", messages, recipe), "국간장을 쓰세요.")
+        raw = self.send.call_args.args[0].content
+        body = json.loads(raw)
+        self.assertFalse(body["store"])
+        self.assertNotIn("response_format", body)
+        self.assertIn("셰프", body["system_instruction"])
+        self.assertEqual([step["type"] for step in body["input"]],
+                         ["user_input", "model_output", "user_input"])
+        self.assertEqual(body["input"][1]["content"][0]["text"], "첫 답변")
+        context, question = [part["text"] for part in body["input"][2]["content"]]
+        self.assertEqual(question, "다음 질문")
+        context = json.loads(context)
+        self.assertEqual(context["profile"]["servings"], 2)
+        self.assertEqual(context["recipe"], {"title": "두부구이"})
+        self.assertLessEqual({"새우", "굴소스", "오이"}, set(context["excluded"]))
+        for private in ("secret-id", "비밀이름", "recipe-id"):
+            self.assertNotIn(private, json.dumps(body, ensure_ascii=False))
+
+    def test_rejects_bad_replies(self):
+        for text, code in [("오이를 넣으세요.", "AI_CONSTRAINT_FAILED"),
+                           (" ", "AI_INVALID_OUTPUT"), ("가" * 8001, "AI_INVALID_OUTPUT")]:
+            with self.subTest(code=code), self.assertRaises(RecognitionError) as err:
+                self.reply(text)
+            self.assertEqual((err.exception.status, err.exception.code), (502, code))
+        self.assertEqual(len(self.reply("가" * 8000)), 8000)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ class RecognitionError(Exception):
         self.retry_after = retry_after
 
 
-def generate_json(inputs: list, schema: dict, timeout: float = 45) -> str:
+def _generate(timeout: float, **request) -> str:
     if timeout <= 0:
         raise RecognitionError(504, "AI_TIMEOUT", "AI 응답 시간이 초과되었습니다.")
     key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -27,9 +27,8 @@ def generate_json(inputs: list, schema: dict, timeout: float = 45) -> str:
             interaction = client.interactions.create(
                 model=os.getenv("GEMINI_MODEL") or "gemini-helium",
                 store=False,
-                input=inputs,
-                response_format={"type": "text", "mime_type": "application/json", "schema": schema},
                 timeout=timeout,
+                **request,
             )
     except (APIError, errors.APIError, httpx.HTTPError, TimeoutError, ValueError) as exc:
         # Interactions and generateContent use different SDK exception hierarchies.
@@ -49,3 +48,15 @@ def generate_json(inputs: list, schema: dict, timeout: float = 45) -> str:
     if not isinstance(text, str) or not text.strip():
         raise RecognitionError(502, "AI_INVALID_OUTPUT", "AI 응답이 비어 있습니다. 다시 시도해 주세요.")
     return text
+
+
+def generate_json(inputs: list, schema: dict, timeout: float = 45) -> str:
+    return _generate(
+        timeout, input=inputs,
+        response_format={"type": "text", "mime_type": "application/json", "schema": schema},
+    )
+
+
+def generate_text(instruction: str, steps: list, timeout: float = 45) -> str:
+    """Return a plain-text reply to a conversation of user_input and model_output steps."""
+    return _generate(timeout, input=steps, system_instruction=instruction)
