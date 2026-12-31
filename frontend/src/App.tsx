@@ -42,7 +42,7 @@ export default function App() {
         <ProfilePage key={profile.activeId} welcome />}
       {active === '입맛 프로필' && <ProfilePage key={profile.activeId} />}
       <div hidden={active !== '재료 스캔'}><ScanPage /></div>
-      <div hidden={active !== 'AI 셰프'}><ChatPage /></div>
+      <div hidden={active !== 'AI 셰프'}><ChatPage active={active === 'AI 셰프'} /></div>
     </AppShell>
   </ProfileProvider>
 }

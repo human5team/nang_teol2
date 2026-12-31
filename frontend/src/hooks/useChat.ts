@@ -1,26 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
 import { sendChat } from '../services/chat'
-import type { Turn } from '../types/chat'
+import { clearMessages, persistMessages, restoreMessages } from '../services/chatStorage'
+import type { ChatMessage } from '../types/chat'
 import { useProfile } from './useProfile'
+
+function newMessage(role: ChatMessage['role'], text: string, profileName: string): ChatMessage {
+  // crypto.randomUUID is unavailable when a phone opens the dev server over plain HTTP.
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  return { id, role, text, createdAt: new Date().toISOString(), profileName }
+}
 
 export function useChat() {
   const { activeProfile, needsSelection } = useProfile()
   const profileKey = JSON.stringify(activeProfile)
   const request = useRef<{ controller: AbortController; question: string } | null>(null)
   const retryAt = useRef(0)
-  const [messages, setMessages] = useState<Turn[]>([])
+  const [messages, setMessages] = useState(restoreMessages)
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const [wait, setWait] = useState(0)
+  const [unsaved, setUnsaved] = useState(false)
   const waiting = wait > 0
-  const canSend = !pending && !waiting && !needsSelection && !!draft.trim()
+  const canAsk = !pending && !waiting && !needsSelection
+
+  // A suggested question can fail while another question is being written. Keep that one.
+  function restoreDraft(question: string) {
+    setDraft(written => written.trim() ? written : question)
+  }
 
   // A reply made for the previous profile must not appear after a change.
   useEffect(() => () => {
     if (!request.current) return
     request.current.controller.abort()
-    setDraft(request.current.question)
+    restoreDraft(request.current.question)
     setPending('')
     setError('프로필이 변경되어 요청을 취소했습니다. 다시 보내 주세요.')
     request.current = null
@@ -37,23 +50,24 @@ export function useChat() {
     }
   }, [waiting])
 
-  async function send() {
+  async function ask(text: string) {
     // The ref also blocks a second call made before the next render.
-    if (request.current || !canSend) return
-    const question = draft.trim()
-    const next: Turn[] = [...messages, { role: 'user', text: question }]
+    const question = text.trim()
+    if (request.current || !canAsk || !question) return
+    const next = [...messages, newMessage('user', question, activeProfile.name)]
     const current = { controller: new AbortController(), question }
     request.current = current
     const timeout = window.setTimeout(() => current.controller.abort(), 55000)
     setPending(question)
-    setDraft('')
     setError('')
     let failure = ''
     try {
       const result = await sendChat(next, activeProfile, current.controller.signal)
       if (request.current !== current) return
       if (result.kind === 'reply') {
-        setMessages([...next, { role: 'assistant', text: result.text }])
+        const stored = persistMessages([...next, newMessage('assistant', result.text, activeProfile.name)])
+        setMessages(stored.messages)
+        setUnsaved(!stored.saved)
       } else {
         failure = result.message
         const delay = result.retryAfter ?? 0
@@ -70,12 +84,29 @@ export function useChat() {
         setPending('')
         if (failure) {
           // Put the question back so that a retry does not add it twice.
-          setDraft(question)
+          restoreDraft(question)
           setError(failure)
         }
       }
     }
   }
 
-  return { messages, draft, setDraft, pending, error, wait, canSend, send }
+  function send() {
+    if (!canAsk || !draft.trim()) return
+    setDraft('')
+    void ask(draft)
+  }
+
+  function clear() {
+    if (request.current) return
+    if (!clearMessages()) {
+      setError('저장된 대화를 지우지 못했습니다. 다시 시도해 주세요.')
+      return
+    }
+    setMessages([])
+    setError('')
+    setUnsaved(false)
+  }
+
+  return { messages, draft, setDraft, pending, error, wait, unsaved, canAsk, ask, send, clear }
 }
