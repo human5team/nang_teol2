@@ -1,5 +1,5 @@
 ﻿import { useState } from 'react'
-import { ChefHat, RotateCcw } from 'lucide-react'
+import { ChefHat, CircleCheck, RotateCcw } from 'lucide-react'
 import type { Recipe } from '../../types/recipe'
 import { Button } from '../common/Controls'
 
@@ -44,8 +44,11 @@ export default function RecipeDetails({ recipes }: { recipes: Recipe[] }) {
       {recipes.map((recipe, index) => <button key={recipe.id} aria-pressed={selected === index}
         onClick={() => setSelected(index)}
         className="rounded-control border border-line p-3 text-left aria-pressed:border-action aria-pressed:bg-cream aria-pressed:text-action">
-        <strong>{recipe.title}</strong>
-        <span className="block text-sm">{recipe.cookTime} · {recipe.difficulty} · {recipe.applianceUsed}</span>
+        <span className="flex items-center justify-between gap-2">
+          <strong>{recipe.title}</strong>
+          {selected === index && <CircleCheck size={18} aria-hidden />}
+        </span>
+        <span className="mt-1 block text-sm">{recipe.cookTime} · {recipe.difficulty} · {recipe.applianceUsed}</span>
       </button>)}
     </div>
     {recipes.map((r, index) => <article key={r.id} hidden={selected !== index} aria-label={r.title}>
@@ -53,7 +56,10 @@ export default function RecipeDetails({ recipes }: { recipes: Recipe[] }) {
         <header className="grid gap-2">
           <h3 className="text-xl font-bold">{r.title}</h3>
           <p>{r.summary}</p>
-          <p className="text-sm font-semibold text-action">{r.servings}인분 · {r.spiceLevel} · {r.cookTime} · {r.applianceUsed} · {r.difficulty}</p>
+          <ul aria-label="조리 정보" className="flex flex-wrap gap-2 text-sm font-semibold text-action">
+            {[`${r.servings}인분`, r.spiceLevel, r.cookTime, r.applianceUsed, r.difficulty].map((value, i) =>
+              <li className="rounded-control bg-cream px-3 py-1" key={i}>{value}</li>)}
+          </ul>
         </header>
         <div className="grid gap-5 sm:grid-cols-2">
           <section>
