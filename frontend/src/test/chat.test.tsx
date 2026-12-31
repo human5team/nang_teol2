@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import App from '../App'
 import RichText from '../components/chat/RichText'
+import { persistMessages, restoreMessages } from '../services/chatStorage'
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const input = () => screen.getByLabelText('질문')
@@ -129,4 +130,106 @@ it('서식만 변환하고 HTML은 글자로 표시한다', () => {
   expect(container.querySelectorAll('ul li')).toHaveLength(2)
   expect(container.querySelectorAll('ol')[1]).toHaveAttribute('start', '2')
   expect(container).toHaveTextContent('2 * 3 * 4')
+})
+
+const KEY = 'fridgechef_chat_messages_v1'
+const stored = (id: string, role = 'user', text = id) =>
+  ({ id, role, text, createdAt: '2026-12-31T00:00:00.000Z' })
+
+it('대화를 저장하고 새로고침 뒤에도 이어서 질문한다', async () => {
+  const { user, chat } = await openChat()
+  chat.mockResolvedValueOnce(reply('저장할 답변'))
+  await user.type(input(), '첫 질문{Enter}')
+  await screen.findByText('저장할 답변')
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([
+    { id: expect.any(String), role: 'user', text: '첫 질문', createdAt: expect.any(String), profileName: '자취생 모드' },
+    { id: expect.any(String), role: 'assistant', text: '저장할 답변', createdAt: expect.any(String), profileName: '자취생 모드' },
+  ])
+  cleanup()
+  const next = await openChat()
+  expect(screen.getByText('저장할 답변')).toBeVisible()
+  expect(screen.getByText('자취생 모드 기준')).toBeVisible()
+  next.chat.mockResolvedValueOnce(reply('이어진 답변'))
+  await next.user.type(input(), '둘째 질문{Enter}')
+  await screen.findByText('이어진 답변')
+  expect(next.body(0).messages).toEqual([
+    { role: 'user', text: '첫 질문' }, { role: 'assistant', text: '저장할 답변' }, { role: 'user', text: '둘째 질문' },
+  ])
+})
+
+it('실패한 질문은 저장하지 않는다', async () => {
+  const { user, chat } = await openChat()
+  chat.mockResolvedValueOnce(new Response(null, { status: 502 }))
+  await user.type(input(), '질문{Enter}')
+  await screen.findByRole('alert')
+  expect(localStorage.getItem(KEY)).toBeNull()
+})
+
+it('최근 40개만 보관하고 손상된 항목은 건너뛴다', () => {
+  const all = Array.from({ length: 42 }, (_, i) => stored(`m${i}`, i % 2 ? 'assistant' : 'user'))
+  persistMessages(all as Parameters<typeof persistMessages>[0])
+  expect(restoreMessages().map(m => m.id)).toEqual(all.slice(-40).map(m => m.id))
+  localStorage.setItem(KEY, JSON.stringify([null, stored('a'), stored('a'), stored('b', 'system'),
+    stored('c', 'user', ' '), stored('d', 'assistant', '가'.repeat(8001)), stored('e', 'assistant')]))
+  expect(restoreMessages().map(m => m.id)).toEqual(['a', 'e'])
+  for (const broken of ['{', '{}', 'null']) {
+    localStorage.setItem(KEY, broken)
+    expect(restoreMessages()).toEqual([])
+  }
+})
+
+it('저장할 수 없으면 알리고 대화는 계속한다', async () => {
+  const { user, chat } = await openChat()
+  const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+  chat.mockResolvedValueOnce(reply('답변'))
+  await user.type(input(), '질문{Enter}')
+  expect(await screen.findByText('답변')).toBeVisible()
+  expect(screen.getByRole('alert')).toHaveTextContent('새로고침하면')
+  save.mockRestore()
+})
+
+it('추천 질문을 바로 보내고 쓰던 글은 유지한다', async () => {
+  const { user, chat, body } = await openChat()
+  const suggestions = () => within(screen.getByRole('group', { name: '추천 질문' })).getAllByRole('button')
+  expect(suggestions()).toHaveLength(5)
+  const first = suggestions()[0].textContent
+  chat.mockResolvedValueOnce(reply('답변')).mockResolvedValueOnce(new Response(null, { status: 502 }))
+  await user.click(suggestions()[0])
+  await screen.findByText('답변')
+  expect(body(0).messages).toEqual([{ role: 'user', text: first }])
+  expect(suggestions()).toHaveLength(3)
+  await user.type(input(), '쓰던 글')
+  await user.click(suggestions()[1])
+  expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 502')
+  expect(input()).toHaveValue('쓰던 글')
+  expect(suggestions()[1]).toBeEnabled()
+})
+
+it('확인한 뒤에만 대화를 지우고 첫 화면으로 돌아간다', async () => {
+  const { user, chat, body } = await openChat()
+  expect(screen.queryByRole('button', { name: '대화 지우기' })).not.toBeInTheDocument()
+  let finish!: (response: Response) => void
+  chat.mockResolvedValueOnce(reply('첫 답변'))
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve })).mockResolvedValueOnce(reply('새 답변'))
+  await user.type(input(), '첫 질문{Enter}')
+  await screen.findByText('첫 답변')
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  vi.stubGlobal('confirm', confirm)
+  await user.click(button('대화 지우기'))
+  expect(screen.getByText('첫 답변')).toBeVisible()
+  await user.type(input(), '둘째 질문{Enter}')
+  expect(button('대화 지우기')).toBeDisabled()
+  finish(reply('둘째 답변'))
+  await screen.findByText('둘째 답변')
+  await user.type(input(), '쓰던 글')
+  await user.click(button('대화 지우기'))
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText('첫 답변')).not.toBeInTheDocument()
+  expect(screen.getByText('무엇을 요리할지 물어보세요')).toBeVisible()
+  expect(localStorage.getItem(KEY)).toBeNull()
+  expect(input()).toHaveValue('쓰던 글')
+  expect(input()).toHaveFocus()
+  await user.type(input(), '{Enter}')
+  await screen.findByText('새 답변')
+  expect(body(2).messages).toEqual([{ role: 'user', text: '쓰던 글' }])
 })
