@@ -25,7 +25,7 @@ def _generate(timeout: float, **request) -> str:
     try:
         with genai.Client(api_key=key, http_options=options) as client:
             interaction = client.interactions.create(
-                model=os.getenv("GEMINI_MODEL") or "gemini-helium",
+                model=os.getenv("GEMINI_MODEL") or "gemini-3.1-flash-lite",
                 store=False,
                 timeout=timeout,
                 **request,
@@ -50,10 +50,20 @@ def _generate(timeout: float, **request) -> str:
     return text
 
 
+def _generation_schema(value):
+    """Keep array cardinality validation server-side to limit Gemini schema complexity."""
+    if isinstance(value, dict):
+        return {key: _generation_schema(item) for key, item in value.items()
+                if key not in ("minItems", "maxItems")}
+    if isinstance(value, list):
+        return [_generation_schema(item) for item in value]
+    return value
+
+
 def generate_json(inputs: list, schema: dict, timeout: float = 45) -> str:
     return _generate(
         timeout, input=inputs,
-        response_format={"type": "text", "mime_type": "application/json", "schema": schema},
+        response_format={"type": "text", "mime_type": "application/json", "schema": _generation_schema(schema)},
     )
 
 

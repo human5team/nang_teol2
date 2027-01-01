@@ -4,11 +4,14 @@ import { cleanList } from '../../types/profile'
 import { useProfile } from '../../hooks/useProfile'
 import type { PreparedImage } from '../../services/imageProcessing'
 import { scan } from '../../services/scan'
-import type { Recommendation } from '../../types/recipe'
+import type { Recipe, Recommendation } from '../../types/recipe'
 import { Button, ErrorBanner, LoadingIndicator, TextInput } from '../common/Controls'
 import RecipeDetails from './RecipeDetails'
 
-export default function IngredientRecognition({ photo }: { photo: PreparedImage }) {
+export default function IngredientRecognition({ photo, onAskRecipe }: {
+  photo: PreparedImage
+  onAskRecipe?: (recipe: Recipe) => void
+}) {
   const { activeProfile, needsSelection } = useProfile()
   const current = useRef<AbortController | null>(null)
   const [items, setItems] = useState<string[]>([])
@@ -165,7 +168,7 @@ export default function IngredientRecognition({ photo }: { photo: PreparedImage 
         <h2 ref={resultsHeading} className="text-xl font-bold">맞춤 요리 3가지</h2>
         <p>{result.overview}</p>
         <p role="note" className="rounded-control bg-cream p-3 text-sm text-action">{result.allergyCheckNote}</p>
-        <RecipeDetails key={revision} recipes={result.recipes} />
+        <RecipeDetails key={revision} recipes={result.recipes} onAskRecipe={onAskRecipe} />
       </section>)}
   </section>
 }

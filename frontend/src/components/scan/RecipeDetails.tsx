@@ -37,7 +37,10 @@ function CookingSteps({ steps }: { steps: string[] }) {
   </section>
 }
 
-export default function RecipeDetails({ recipes }: { recipes: Recipe[] }) {
+export default function RecipeDetails({ recipes, onAskRecipe }: {
+  recipes: Recipe[]
+  onAskRecipe?: (recipe: Recipe) => void
+}) {
   const [selected, setSelected] = useState(0)
   return <>
     <div role="group" aria-label="요리 선택" className="grid gap-2 md:grid-cols-3">
@@ -56,6 +59,9 @@ export default function RecipeDetails({ recipes }: { recipes: Recipe[] }) {
         <header className="grid gap-2">
           <h3 className="text-xl font-bold">{r.title}</h3>
           <p>{r.summary}</p>
+          {onAskRecipe && <Button onClick={() => onAskRecipe(r)}>
+            <ChefHat size={18} aria-hidden />이 요리 AI 셰프에 물어보기
+          </Button>}
           <ul aria-label="조리 정보" className="flex flex-wrap gap-2 text-sm font-semibold text-action">
             {[`${r.servings}인분`, r.spiceLevel, r.cookTime, r.applianceUsed, r.difficulty].map((value, i) =>
               <li className="rounded-control bg-cream px-3 py-1" key={i}>{value}</li>)}

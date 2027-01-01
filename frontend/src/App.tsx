@@ -5,6 +5,8 @@ import ProfileSummaryBar from './components/profile/ProfileSummaryBar'
 import ProfilePage from './pages/ProfilePage'
 import ScanPage from './pages/ScanPage'
 import ChatPage from './pages/ChatPage'
+import HomePage from './pages/HomePage'
+import type { Recipe } from './types/recipe'
 import { AppShell, type Tab } from './components/common/AppShell'
 import { Button, ErrorBanner } from './components/common/Controls'
 import kitchen from './kitchen.jpg'
@@ -13,6 +15,8 @@ import './components/profile/profile.css'
 export default function App() {
   const profile = useProfileState()
   const [active, setActive] = useState<Tab>('홈')
+  const [idea, setIdea] = useState<{ question: string } | null>(null)
+  const [recipe, setRecipe] = useState<Recipe | null>(null)
   function navigate(tab: Tab) {
     setActive(tab)
     window.scrollTo(0, 0)
@@ -40,9 +44,18 @@ export default function App() {
       <ProfileSummaryBar />
       {active === '홈' && profile.welcome && !profile.needsSelection &&
         <ProfilePage key={profile.activeId} welcome />}
+      {active === '홈' && <HomePage navigate={navigate} onIdea={question => {
+        setRecipe(null)
+        setIdea({ question })
+        navigate('AI 셰프')
+      }} />}
       {active === '입맛 프로필' && <ProfilePage key={profile.activeId} />}
-      <div hidden={active !== '재료 스캔'}><ScanPage /></div>
-      <div hidden={active !== 'AI 셰프'}><ChatPage active={active === 'AI 셰프'} /></div>
+      <div hidden={active !== '재료 스캔'}><ScanPage onAskRecipe={selected => {
+        setRecipe(selected)
+        navigate('AI 셰프')
+      }} /></div>
+      <div hidden={active !== 'AI 셰프'}><ChatPage active={active === 'AI 셰프'}
+        recipe={recipe} onClearRecipe={() => setRecipe(null)} idea={idea} /></div>
     </AppShell>
   </ProfileProvider>
 }

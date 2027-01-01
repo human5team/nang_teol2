@@ -124,7 +124,6 @@ def _instructions(content, kind):
         yield content
     elif kind == "scan":
         # Recognition and exclusion notices are not recipe ingredients.
-        yield content["overview"]
         for recipe in content["recipes"]:
             for key in ("title", "summary", "chefTip"):
                 yield recipe[key]
@@ -189,5 +188,7 @@ def _check_text(text, terms, kind):
 def check_exclusions(profile: dict, content: str | dict, kind: str) -> None:
     """Call after structural validation. Raises on a possible unsafe recommendation."""
     terms = excluded_terms(profile)
+    if kind == "scan":
+        _check_text(content["overview"], terms, "chat")
     for text in _instructions(content, kind):
         _check_text(text, terms, kind)
