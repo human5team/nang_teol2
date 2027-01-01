@@ -59,6 +59,29 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json["error"]["code"], "NO_MATCH")
 
+    def test_exclusion_notice_only_relaxes_overview(self):
+        self.output["overview"] = "우유를 제외한 요리입니다."
+        self.assertEqual(self.post().status_code, 200)
+        self.output["overview"] = "우유를 넣으세요."
+        self.assertEqual(self.post().json["error"]["code"], "AI_CONSTRAINT_FAILED")
+        self.output["overview"] = "우유를 제외한 요리입니다."
+        self.recipes[0]["steps"] = ["우유 없는 요리를 만드세요."]
+        self.assertEqual(self.post().json["error"]["code"], "AI_CONSTRAINT_FAILED")
+
+    def test_generation_schema_and_exclusion_payload(self):
+        self.assertEqual(self.post().status_code, 200)
+        body = json.loads(self.send.call_args.args[0].content)
+        schema = body["response_format"]["schema"]
+        self.assertNotIn('"maxItems"', json.dumps(schema))
+        self.assertNotIn('"minItems"', json.dumps(schema))
+        prompt = body["input"][0]["content"][0]["text"]
+        payload = json.loads(prompt.split("\n")[-1])
+        self.assertIn("버터", payload["excludedTerms"])
+        self.assertNotIn("name", payload["profile"])
+        # Sending a simpler schema must not weaken server-side array bounds.
+        self.recipes[0]["steps"] = ["볶으세요."] * 31
+        self.assertEqual(self.post().json["error"]["code"], "AI_INVALID_OUTPUT")
+
     def test_invalid_output(self):
         for change in ({"title": "매콤 두부구이"}, {"steps": []}, {"cookTime": "0분"},
                        {"servings": True}, {"seasonings": [{"name": "간장"}]}):

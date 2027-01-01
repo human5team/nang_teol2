@@ -3,6 +3,7 @@ import { Camera, ImagePlus, Trash2, Upload } from 'lucide-react'
 import { Button, ErrorBanner, LoadingIndicator } from '../components/common/Controls'
 import { prepareImage, type PreparedImage } from '../services/imageProcessing'
 import IngredientRecognition from '../components/scan/IngredientRecognition'
+import type { Recipe } from '../types/recipe'
 import fridge from '../assets/scan/fridge.jpg'
 import table from '../assets/scan/table.jpg'
 
@@ -11,7 +12,7 @@ const examples = [
   { name: '식탁 위 자투리 재료', src: table },
 ]
 
-export default function ScanPage() {
+export default function ScanPage({ onAskRecipe }: { onAskRecipe?: (recipe: Recipe) => void }) {
   const picker = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const sequence = useRef(0)
@@ -107,7 +108,7 @@ export default function ScanPage() {
       </div>
     </div>
     {photo
-      ? <div hidden={busy}><IngredientRecognition key={photo.revision} photo={photo} /></div>
+      ? <div hidden={busy}><IngredientRecognition key={photo.revision} photo={photo} onAskRecipe={onAskRecipe} /></div>
       : null}
     <div>
       <h2 className="mb-3 font-bold">예시 사진으로 체험하기</h2>

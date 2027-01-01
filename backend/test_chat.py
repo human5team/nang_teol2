@@ -190,8 +190,10 @@ class ChatSafetyTests(unittest.TestCase):
         for allergy, text in self.SAFE_MENTIONS:
             with self.subTest(text=text):
                 self.check(text, allergy)
-            with self.subTest(text=text, kind="scan"), self.assertRaises(ExclusionViolationError):
+            with self.subTest(text=text, kind="scan-overview"):
                 self.check({"overview": text, "recipes": []}, allergy, kind="scan")
+            with self.subTest(text=text, kind="scan-recipe"), self.assertRaises(ExclusionViolationError):
+                self.check({"overview": "추천 요리", "recipes": [{"title": text}]}, allergy, kind="scan")
 
     def test_safe_wording_cannot_hide_a_recommendation(self):
         for allergy, text in [
@@ -213,7 +215,7 @@ class ChatSafetyTests(unittest.TestCase):
                 self.check(text, allergy)
 
     def test_scan_stays_strict(self):
-        result = {"overview": "새우젓 대신 국간장을 쓰세요.", "recipes": []}
+        result = {"overview": "추천 요리", "recipes": [{"title": "새우젓 대신 국간장을 쓰세요."}]}
         with self.assertRaises(ExclusionViolationError):
             self.check(result, "갑각류", kind="scan")
 
